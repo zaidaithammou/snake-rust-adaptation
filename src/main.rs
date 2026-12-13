@@ -6,6 +6,10 @@ const ROWS: i32 = 18;
 const CELL: f32 = 32.0;
 const TICK: f32 = 0.12;
 
+fn tick_interval(score: u32) -> f32 {
+    (TICK / (1.0 + score as f32 * 0.03)).max(0.06)
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 struct Pos {
     x: i32,
@@ -70,31 +74,40 @@ impl Game {
         snake.push_back(Pos { x: 12, y: 9 });
         snake.push_back(Pos { x: 11, y: 9 });
         snake.push_back(Pos { x: 10, y: 9 });
-        let mut g = Game {
+        let food = Self::spawn_food(&snake);
+        Game {
             snake,
             dir: Dir::Right,
             pending_dir: Dir::Right,
-            food: Pos { x: 0, y: 0 },
+            food,
             score: 0,
             acc: 0.0,
             dead: false,
             mode: Mode::Walls,
             screen: Screen::Select,
-        };
-        g.food = g.spawn_food();
-        g
+        }
     }
 
-    fn spawn_food(&self) -> Pos {
-        loop {
+    fn spawn_food(snake: &VecDeque<Pos>) -> Pos {
+        for _ in 0..512 {
             let p = Pos {
                 x: rand::gen_range(0, COLS),
                 y: rand::gen_range(0, ROWS),
             };
-            if !self.snake.contains(&p) {
+            if !snake.contains(&p) {
                 return p;
             }
         }
+        // Board nearly full: fall back to a deterministic scan.
+        for y in 0..ROWS {
+            for x in 0..COLS {
+                let p = Pos { x, y };
+                if !snake.contains(&p) {
+                    return p;
+                }
+            }
+        }
+        Pos { x: 0, y: 0 } // unreachable unless the board is completely full
     }
 
     fn reset(&mut self) {
@@ -104,7 +117,7 @@ impl Game {
         self.screen = Screen::Play;
     }
 
-    fn to_select(&mut self) {
+    fn return_to_select(&mut self) {
         self.screen = Screen::Select;
     }
 
@@ -136,7 +149,11 @@ impl Game {
         let body: Vec<Pos> = if eats {
             self.snake.iter().cloned().collect()
         } else {
-            self.snake.iter().take(self.snake.len() - 1).cloned().collect()
+            self.snake
+                .iter()
+                .take(self.snake.len() - 1)
+                .cloned()
+                .collect()
         };
         if body.contains(&next) {
             self.dead = true;
@@ -146,7 +163,7 @@ impl Game {
         self.snake.push_front(next);
         if eats {
             self.score += 1;
-            self.food = self.spawn_food();
+            self.food = Self::spawn_food(&self.snake);
         } else {
             self.snake.pop_back();
         }
@@ -188,8 +205,20 @@ impl Game {
         let cx = COLS as f32 * CELL / 2.0;
         let cy = ROWS as f32 * CELL / 2.0;
 
-        draw_text("S N A K E", cx - measure_text("S N A K E", None, 56, 1.0).width / 2.0, cy - 160.0, 56.0, WHITE);
-        draw_text("Choose a game mode", cx - measure_text("Choose a game mode", None, 24, 1.0).width / 2.0, cy - 110.0, 24.0, GRAY);
+        draw_text(
+            "S N A K E",
+            cx - measure_text("S N A K E", None, 56, 1.0).width / 2.0,
+            cy - 160.0,
+            56.0,
+            WHITE,
+        );
+        draw_text(
+            "Choose a game mode",
+            cx - measure_text("Choose a game mode", None, 24, 1.0).width / 2.0,
+            cy - 110.0,
+            24.0,
+            GRAY,
+        );
 
         // Mode 1: Walls
         let w = 260.0;
@@ -213,7 +242,13 @@ impl Game {
         draw_text("enters the other", x2 + 20.0, y + 97.0, 15.0, GRAY);
 
         let hint = "Press 1 or 2 to start";
-        draw_text(hint, cx - measure_text(hint, None, 20, 1.0).width / 2.0, cy + 110.0, 20.0, GRAY);
+        draw_text(
+            hint,
+            cx - measure_text(hint, None, 20, 1.0).width / 2.0,
+            cy + 110.0,
+            20.0,
+            GRAY,
+        );
     }
 
     fn draw(&self) {
@@ -259,7 +294,14 @@ impl Game {
             Mode::Walls => Color::new(0.8, 0.2, 0.2, 0.8),
             Mode::Wrap => Color::new(0.3, 0.6, 0.9, 0.35),
         };
-        draw_rectangle_lines(0.0, 0.0, COLS as f32 * CELL, ROWS as f32 * CELL, 3.0, border_color);
+        draw_rectangle_lines(
+            0.0,
+            0.0,
+            COLS as f32 * CELL,
+            ROWS as f32 * CELL,
+            3.0,
+            border_color,
+        );
 
         // Food (pulsing apple)
         let t = get_time() as f32;
@@ -267,7 +309,12 @@ impl Game {
         let fcx = self.food.x as f32 * CELL + CELL / 2.0;
         let fcy = self.food.y as f32 * CELL + CELL / 2.0;
         draw_circle(fcx, fcy, CELL * 0.38 * pulse, RED);
-        draw_circle(fcx, fcy, CELL * 0.22 * pulse, Color::new(1.0, 0.6, 0.6, 1.0));
+        draw_circle(
+            fcx,
+            fcy,
+            CELL * 0.22 * pulse,
+            Color::new(1.0, 0.6, 0.6, 1.0),
+        );
 
         // Snake: head bright green, body gradient to dark
         let n = self.snake.len();
@@ -296,9 +343,15 @@ impl Game {
         }
 
         // HUD
-        draw_text(&format!("Score: {}", self.score), 16.0, 24.0, 24.0, WHITE);
-        let speed = (TICK / (1.0 + self.score as f32 * 0.03)).max(0.06);
-        draw_text(&format!("Speed x{:.1}", TICK / speed), 16.0, 52.0, 18.0, GRAY);
+        draw_text(format!("Score: {}", self.score), 16.0, 24.0, 24.0, WHITE);
+        let speed = tick_interval(self.score);
+        draw_text(
+            format!("Speed x{:.1}", TICK / speed),
+            16.0,
+            52.0,
+            18.0,
+            GRAY,
+        );
 
         // Mode indicator (top-right)
         let mode_text = match self.mode {
@@ -310,14 +363,32 @@ impl Game {
             Mode::Wrap => SKYBLUE,
         };
         let tw = measure_text(mode_text, None, 20, 1.0).width;
-        draw_text(mode_text, COLS as f32 * CELL - tw - 16.0, 28.0, 20.0, mode_color);
+        draw_text(
+            mode_text,
+            COLS as f32 * CELL - tw - 16.0,
+            28.0,
+            20.0,
+            mode_color,
+        );
 
         if self.dead {
-            draw_rectangle(0.0, 0.0, COLS as f32 * CELL, ROWS as f32 * CELL, Color::new(0.0, 0.0, 0.0, 0.55));
+            draw_rectangle(
+                0.0,
+                0.0,
+                COLS as f32 * CELL,
+                ROWS as f32 * CELL,
+                Color::new(0.0, 0.0, 0.0, 0.55),
+            );
             let cx = COLS as f32 * CELL / 2.0;
             let cy = ROWS as f32 * CELL / 2.0;
             let center = |s: &str, size: u16, y: f32, color: Color| {
-                draw_text(s, cx - measure_text(s, None, size, 1.0).width / 2.0, y, size as f32, color);
+                draw_text(
+                    s,
+                    cx - measure_text(s, None, size, 1.0).width / 2.0,
+                    y,
+                    size as f32,
+                    color,
+                );
             };
             center("GAME OVER", 48, cy - 30.0, RED);
             center(&format!("Score: {}", self.score), 28, cy + 10.0, WHITE);
@@ -329,8 +400,8 @@ impl Game {
 fn window_conf() -> Conf {
     Conf {
         window_title: "Snake".to_owned(),
-        window_width: COLS as i32 * CELL as i32,
-        window_height: ROWS as i32 * CELL as i32,
+        window_width: COLS * CELL as i32,
+        window_height: ROWS * CELL as i32,
         window_resizable: true,
         ..Default::default()
     }
@@ -351,7 +422,7 @@ async fn main() {
 
         // Restart / quit-to-select keys (works both alive and dead)
         if is_key_pressed(KeyCode::Space) || is_key_pressed(KeyCode::R) {
-            game.to_select();
+            game.return_to_select();
             continue;
         }
 
@@ -361,7 +432,7 @@ async fn main() {
 
         let dt = get_frame_time();
         game.acc += dt;
-        let speed = (TICK / (1.0 + game.score as f32 * 0.03)).max(0.06);
+        let speed = tick_interval(game.score);
         while game.acc >= speed {
             game.acc -= speed;
             if !game.dead {
