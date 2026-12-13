@@ -20,7 +20,7 @@ A classic Snake game written in Rust using [macroquad](https://github.com/not-fl
 ## Requirements
 
 - [Rust](https://rustup.rs/) (edition 2024 toolchain)
-- A working OpenGL/display environment — macroquad opens a native window
+- A working OpenGL/display environment ; macroquad opens a native window
 
 ## Run
 
@@ -38,5 +38,5 @@ The release binary is written to `target/release/`.
 
 ## Project layout
 
-- `src/main.rs` — the entire game: state (`Game`), fixed-timestep logic, and macroquad rendering
+- `src/main.rs` : the entire game: state (`Game`), fixed-timestep logic, and macroquad rendering
 - `Cargo.toml` / `Cargo.lock` — package manifest and locked dependencies
